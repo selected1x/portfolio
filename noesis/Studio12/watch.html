@@ -1,0 +1,102 @@
+<!doctype html><html lang=tr><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>NOESIS • Seyirci</title>
+<style>
+*{box-sizing:border-box}body{background:#102020;color:#f4f1e5;margin:auto;max-width:1120px;padding:18px;font:15px/1.45 system-ui}
+header,.row,.player,.factor{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.player,.factor{justify-content:space-between}
+header{padding-bottom:13px;border-bottom:1px solid #37504b}strong{font:27px Georgia;letter-spacing:3px}i{font:italic 20px Georgia;color:#8bc7b2;letter-spacing:0}
+a,small,label{color:#abc5bc}button,select{border:1px solid #46635b;background:#1b3331;color:inherit;border-radius:8px;padding:9px;font:inherit;cursor:pointer}
+button:hover{background:#33564e}button:disabled{opacity:.5}#start{background:#ffda91;color:#162525;font-weight:650}main{display:grid;grid-template-columns:1.26fr 1fr;gap:24px}
+.player{padding:9px 0}.player b{color:#ffda91}#board{aspect-ratio:1;max-height:70vh;margin:auto}svg{width:100%;height:100%;display:block}
+section{padding:15px;margin:13px 0;background:#19302e;border:1px solid #304f49;border-radius:14px}h2{font:26px Georgia;margin:5px 0}p{margin:8px 0}
+#why,#engine,#err{color:#ffda91}#why{font-weight:600}#err{background:#512d2a}
+#candidates span{flex:1;background:#102221;padding:9px;text-align:center;border-radius:7px;font-size:18px}
+#candidates .chosen{outline:1px solid #9cddc3;color:#9cddc3}
+#trace{max-height:94px;overflow:auto;line-height:1.9;word-spacing:5px}
+.factor{font-size:14px;padding:3px 0;border-bottom:1px solid #345049}summary{cursor:pointer;color:#aed5c8;margin:12px 0 6px}
+input{width:100%;accent-color:#f9cf81}.bar{justify-content:center}#status{font-size:14px;color:#ffda91}
+@media(max-width:840px){main{grid-template-columns:1fr;gap:0}body{padding:10px}.row{gap:6px}button,select{padding:7px}section{margin:8px 0}#board{max-height:56vh}}
+</style>
+<header><strong>NOESIS <i>Seyirci</i></strong><a href="/play" target="_blank">Antrenman ve arşiv ↗</a></header>
+<div id=err></div>
+<main><div>
+<div class=player><span id=above></span><b id=status></b></div><div id=board></div>
+<div class=player><span id=below></span><small id=count></small></div>
+<input type=range id=seek min=0 max=0 value=0 aria-label="Maç içinde gezin">
+<div class="row bar"><button id=back>←</button><button id=start>▶ Başlat</button><button id=next>İleri →</button>
+<select id=speed aria-label="Hamle aralığı"><option value=800>0,8 sn</option><option value=2000>2 sn</option><option selected value=4000>4 sn</option><option value=8000>8 sn</option></select><button id=flip>Çevir</button></div></div>
+<aside>
+<section><div class=row><label>Beyaz<br><select id=w></select></label><label>Siyah<br><select id=b></select></label><label>Mod<br><select id=mode><option>Saf model</option><option>Hibrit</option></select></label></div>
+<p class=row><button id=new>Yeni maç</button><button id=save>PGN indir</button></p><small>Seçimler yeni maçta uygulanır. Puanlar eğitim gruplarıdır.</small></section>
+<section aria-live=polite><small id=kicker>HAMLE DEFTERİ</small><h2 id=title></h2><p id=why></p><p id=facts></p><p id=engine></p>
+<small id=caption></small><p class=row id=candidates></p>
+<details open id=detail><summary id=summary></summary><div id=factors></div><small>İlk tercihin ikinciye göre model puanı farkı. Pozitif değer ilk tercihi destekler. Bunlar olasılık veya piyon değeri değildir.</small></details>
+</section>
+<section><small>HAMLELER</small><div id=trace></div></section></aside></main>
+<script>
+const $=s=>document.getElementById(s)
+let names,hybrid,historyList=[],idx=0,playing=false,timer,busy=false,claim=false,reverse=false,B,ready=false
+const reason={CHECKMATE:'Şah mat',STALEMATE:'Pat',THREEFOLD_REPETITION:'Üçlü tekrar',FIVEFOLD_REPETITION:'Beşli tekrar',FIFTY_MOVES:'50 hamle',SEVENTYFIVE_MOVES:'75 hamle',INSUFFICIENT_MATERIAL:'Yetersiz materyal'}
+async function api(op,d={}){let r=await fetch('/',{method:'POST',headers:{'X-Local':'TOKENHERE'},body:JSON.stringify({op,...d})}),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+function pause(){playing=false;clearTimeout(timer);$('start').textContent=B?.result?'↻ Tekrar izle':'▶ Devam'}
+function moves(n=idx){return historyList.slice(0,n).map(d=>d.move)}
+async function task(fn){
+ if(busy)return
+ busy=true;$('err').textContent=''
+ try{await fn()}catch(e){pause();$('err').textContent=e.message}
+ finally{busy=false;if(playing)timer=setTimeout(()=>task(step),+$('speed').value)}
+}
+async function draw(){
+ B=await api('watchboard',{moves:moves(),claim:claim&&idx===historyList.length,flip:reverse})
+ $('board').innerHTML=B.svg
+ $('above').textContent=reverse?'○ Beyaz · '+names[0]:'● Siyah · '+names[1]
+ $('below').textContent=reverse?'● Siyah · '+names[1]:'○ Beyaz · '+names[0]
+ $('count').textContent=(hybrid?'Hibrit':'Saf')+' · '+idx+' / '+historyList.length+' yarım hamle'
+ $('seek').max=historyList.length;$('seek').value=idx
+ $('status').textContent=B.result?B.result+' · '+(reason[B.reason]||B.reason):(B.turn?'Beyaz':'Siyah')+' oynayacak'+(B.check?' · Şah':'')
+ $('trace').textContent=B.san||'Başlangıç';$('trace').scrollTop=99999
+ let d=historyList[idx-1]
+ $('title').textContent=d?Math.ceil(idx/2)+(idx%2?'. ':'... ')+d.san+'   ·   '+d.label:'İki model, bir tahta'
+ $('kicker').textContent=d?(idx%2?'BEYAZ':'SİYAH')+'   /   '+names[(idx-1)%2]:'SEYİRCİ MODU'
+ $('why').textContent=d?d.why:'Başlat ile maçı izle. İleri ile tek hamle oynat.'
+ $('facts').textContent=d?d.facts:'Oynanan hamleyi, tahtadaki etkisini ve modelin diğer tercihlerini burada göreceksin.'
+ $('engine').textContent=d?.engine||''
+ $('caption').textContent=d?'Modelin hamle öncesi sıralaması':''
+ $('candidates').replaceChildren()
+ if(d)for(const s of d.top){let tag=document.createElement('span');tag.textContent=s;if(s===d.san)tag.className='chosen';$('candidates').append(tag)}
+ $('detail').hidden=!d||d.top.length<2
+ if(d&&d.top.length>=2){
+ $('summary').textContent='İlk iki tercih arasındaki fark · '+d.top[0]+' ve '+d.top[1]+''
+ $('factors').replaceChildren()
+ for(let [k,v] of d.features){let el=document.createElement('div');el.className='factor';el.innerHTML='<span>'+k+'</span><b style="color:'+(v>0?'#95dec3':'#f4ad97')+'">'+(v>0?'+':'')+v.toFixed(3)+'</b>';$('factors').append(el)}
+ if(!d.features.length)$('factors').textContent='Puanlar eşit veya çok yakın. Eşitlikte kare sırası kullanılır.'
+ }
+ $('back').disabled=!idx;$('next').disabled=!!B.result;$('save').disabled=!historyList.length
+ if(B.result)pause()
+}
+async function step(){
+ if(idx<historyList.length)idx++
+ else if(!B.result){
+ let d=await api('watch',{moves:moves(),name:names[idx%2],hybrid})
+ if(d.draw)claim=true
+ else{historyList.push(d);idx++}
+ }
+ await draw()
+}
+function play(){playing=true;$('start').textContent='Ⅱ Duraklat';clearTimeout(timer)}
+async function reset(){
+ names=[$('w').value,$('b').value];hybrid=!!$('mode').selectedIndex
+ historyList=[];idx=0;claim=false;await draw();$('start').textContent='▶ Başlat'
+}
+$('start').onclick=()=>{if(playing)return pause();if(busy||!ready)return;play();task(async()=>{if(B.result){idx=0;await draw()}else await step()})}
+function bind(id,fn,event='onclick'){$(id)[event]=()=>{pause();if(!busy&&ready)task(fn)}}
+bind('new',async()=>{if(historyList.length&&!confirm('Mevcut maç silinsin mi?'))return;await reset();play();await step()})
+bind('back',async()=>{idx=Math.max(0,idx-1);await draw()})
+bind('next',step)
+bind('seek',async()=>{idx=+$('seek').value;await draw()},'onchange')
+bind('flip',async()=>{reverse=!reverse;await draw()})
+bind('save',async()=>{let d=await api('save',{moves:moves(historyList.length),claim,white:names[0],black:names[1]}),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d.pgn]));a.download='NOESIS_Seyir.pgn';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)})
+task(async()=>{let cfg=await api('start');if(!cfg.models.length)throw Error('models/v6/stride_1 içinde model bulunamadı.')
+for(let name of cfg.models)for(let id of ['w','b'])$(id).add(new Option(name,name))
+$('w').value=cfg.models.includes('1000-1499')?'1000-1499':cfg.models[0];$('b').selectedIndex=cfg.models.length-1
+$('mode').options[1].disabled=!cfg.sf;$('mode').selectedIndex=Number(cfg.sf)
+await reset();ready=true})
+</script></html>

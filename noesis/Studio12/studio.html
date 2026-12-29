@@ -1,0 +1,84 @@
+<!doctype html><html lang=tr><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>NOESIS Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1110px;padding:22px;color:#f6efd9;background:#121b1c;font:15px system-ui}header,nav,.row,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header,footer{justify-content:space-between}header{padding-bottom:18px;border-bottom:1px solid #354343}strong{font:28px Georgia;letter-spacing:3px}em,small,label,footer{color:#a3b9ac}em{letter-spacing:0;font-size:21px}button,select,input{border-radius:7px;border:1px solid #435451;background:#223130;color:inherit;padding:10px;font:inherit;cursor:pointer}button:hover,button.on{background:#344843}button.on{color:#f6cf85;border-color:#ccab6c}main{display:grid;grid-template-columns:1.45fr 1fr;gap:30px}aside{padding-top:26px}section{background:#1b2828;border:1px solid #324340;border-radius:13px;padding:16px;margin-bottom:12px}h2{font:24px Georgia;margin:0 0 14px}#board{position:relative;aspect-ratio:1;box-shadow:0 8px 25px #0004}svg{display:block;width:100%;height:100%}#cells{position:absolute;inset:0;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr)}#cells button{border:0;border-radius:0;background:transparent;padding:0;position:relative}#cells button:hover{background:#ffe79c38}#cells button.sel{box-shadow:inset 0 0 0 4px #ffce61}#cells button.dot:after{content:"";position:absolute;inset:36%;background:#142d2dc9;border:1px solid ivory;border-radius:100%}#cells i{position:absolute;bottom:1px;right:3px;font:bold 11px system-ui;color:#17292a}#cells b{position:absolute;top:1px;left:3px;font-size:11px;color:#17292a}
+.player{padding:13px 0;font-weight:600}#status{color:#ffda91;font-weight:600;margin:10px 0}#history{overflow:auto;max-height:100px;line-height:1.8;word-spacing:4px}#compare{width:100%;background:#edc989;color:#172022;font-weight:650}#note,#message{line-height:1.5;color:#efc785}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 2px;border-bottom:1px solid #354343}th{color:#a3b9ac;font-size:13px}input[type=range]{width:100%;accent-color:#efc785}footer{margin-top:15px;font-size:13px}p{margin:9px 0}#message{color:#ffa388}body.busy main,body.busy nav{pointer-events:none;opacity:.7}body.busy{cursor:progress}select{max-width:100%}small{line-height:1.5} @media(max-width:780px){main{display:block}aside{padding-top:12px}body{padding:12px}nav{margin-top:8px}}
+</style>
+<header><strong>NOESIS <em>Studio</em></strong><nav><button id=play class=on>Antrenman</button><button id=archive>Maç arşivi</button></nav></header>
+<div id=message></div>
+<main><div><div class=player id=topname></div><div id=board><div id=svg></div><div id=cells></div></div><div class=player id=bottomname></div>
+<div class=row><button id=flip>Tahtayı çevir</button><button id=undo>Geri al</button><button id=save>PGN indir</button><button id=claim hidden>Beraberlik al</button></div></div>
+<aside>
+<section id=training><h2>Yerel antrenman</h2>
+<div class=row><select id=profile></select><select id=color><option>Beyaz</option><option>Siyah</option></select><select id=mode><option>Saf model</option><option>Hibrit v0.9</option></select><button id=newgame>Yeni maç</button></div>
+<p><small id=help></small></p><small>Ayarlar yeni maçta uygulanır. Hamle için taşı ve hedef kareyi seç.</small></section>
+<section id=library hidden><h2>Turnuva arşivi</h2>
+<div class=row><select id=game></select><button id=prev>←</button><button id=next>→</button><button id=last>Son</button></div>
+<p id=title></p><input id=slider type=range min=0 value=0>
+<div id=marks class=row></div><small>Notlar Stockfish 18 Lite, derinlik 10. Puanlar hamleyi yapan tarafın gözünden.</small></section>
+<section><div id=status></div><div id=history></div><p id=note></p><button hidden id=retry>Modeli tekrar çalıştır</button></section>
+<section><button id=compare>Modellerin ilk 3 tercihini karşılaştır</button><div id=choices></div><p><small>Puan aralıkları eğitim gruplarını gösterir. Modellerin oyun gücü henüz ölçülmedi.</small></p></section>
+</aside></main><footer><span>NOESIS / 1.0 beta</span><span id=info></span></footer>
+<script>
+const $=id=>document.getElementById(id)
+let cfg,P,A=null,B,sel='',flipped=false,busy=false
+async function api(op,data={}){let r=await fetch('/',{method:'POST',headers:{'X-Local':'TOKENHERE'},body:JSON.stringify({op,...data})}),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+async function task(fn){if(busy)return;busy=true;document.body.classList.add('busy');$('message').textContent='';try{await fn()}catch(e){$('message').textContent=e.message;$('retry').hidden=!!A||!P?.name}finally{busy=false;document.body.classList.remove('busy')}}
+const bind=(id,f,ev='onclick')=>$(id)[ev]=()=>task(f)
+function moves(){return A?A.moves.slice(0,+$('slider').value):P.moves}
+function names(){let n=P.name+' · '+(P.hybrid?'Hibrit':'Saf model');return P.white?['Sen',n]:[n,'Sen']}
+function paint(){
+ $('cells').replaceChildren()
+ for(let i=0;i<64;i++){
+ let k=flipped?63-i:i,s='abcdefgh'[k%8]+(8-Math.floor(k/8)),el=document.createElement('button')
+ el.title=s;el.setAttribute('aria-label',s)
+ if(i>=56)el.innerHTML+='<i>'+s[0]+'</i>'
+ if(i%8===0)el.innerHTML+='<b>'+s[1]+'</b>'
+ if(sel===s)el.className='sel'
+ else if(sel&&B.legal.some(x=>x.startsWith(sel+s)))el.className='dot'
+ el.onclick=()=>task(()=>clickSquare(s));$('cells').append(el)
+ }}
+async function show(){
+ sel='';$('choices').replaceChildren();$('retry').hidden=true
+ B=await api('board',{moves:moves(),claim:!A&&P.claim})
+ $('svg').innerHTML=B.svg;paint()
+ let [w,b]=A?A.title.split('   ·')[0].split(' – '):names()
+ $('topname').textContent=flipped?'○  '+w:'●  '+b;$('bottomname').textContent=flipped?'●  '+b:'○  '+w
+ $('status').textContent=B.result?B.result+' · '+B.reason:(B.turn?'Hamle beyazda':'Hamle siyahta')+(B.check?' · Şah!':'')
+ $('history').textContent=B.san||'Başlangıç konumu';$('history').scrollTop=999999
+ $('note').textContent=A?A.notes[moves().length]||'':P.info
+ $('claim').hidden=!!A||!B.canClaim||!!B.result||B.turn!==P.white
+ $('undo').hidden=$('save').hidden=!!A;$('compare').disabled=!!B.result
+}
+async function reply(){await show();if(!B.result&&B.turn!==P.white&&P.name){
+ $('status').textContent='NOESIS düşünüyor…'
+ let d=await api('reply',P)
+ if(d.draw)P.claim=true
+ else{P.moves.push(d.move);P.info=d.info+'  /  Modelin ilk tercihi '+d.first}
+ await show()}}
+async function clickSquare(s){
+ if(A||B.result||B.turn!==P.white||!P.name)return
+ let opts=B.legal.filter(x=>sel&&x.startsWith(sel+s))
+ if(!opts.length){sel=B.legal.some(x=>x.startsWith(s))?s:'';paint();return}
+ let move=opts[0]
+ if(opts.length>1){let p=prompt('Terfi için q (vezir), r (kale), b (fil), n (at)','q');move=opts.find(x=>x[4]===p);if(!move)return}
+ P.moves.push(move);P.info='';await reply()}
+async function fresh(){P={name:$('profile').value,white:!$('color').selectedIndex,hybrid:!!$('mode').selectedIndex,moves:[],info:'',claim:false};flipped=!P.white;await reply()}
+function tab(ar){$('library').hidden=!ar;$('training').hidden=ar;$('archive').className=ar?'on':'';$('play').className=ar?'':'on'}
+async function load(){A=await api('archive',{i:$('game').selectedIndex});tab(true);flipped=false;$('title').textContent=A.title;$('slider').max=A.moves.length;$('slider').value=0;$('marks').replaceChildren()
+ for(let [j,t] of Object.entries(A.notes))if(t){let btn=document.createElement('button');btn.textContent='SF · '+Math.ceil(j/2)+(j%2?'.':'...');btn.onclick=()=>task(()=>jump(j));$('marks').append(btn)}
+ await show()}
+function jump(n){$('slider').value=n;return show()}
+bind('archive',load);bind('game',load,'onchange');bind('play',()=>{A=null;tab(false);flipped=!P.white;return reply()})
+bind('prev',()=>jump(+ $('slider').value-1));bind('next',()=>jump(+ $('slider').value+1));bind('last',()=>jump(A.moves.length));bind('slider',show,'onchange')
+bind('flip',()=>{flipped=!flipped;return show()})
+bind('newgame',fresh);bind('retry',reply)
+bind('undo',()=>{P.claim=false;P.info='';if(P.moves.length>Number(!P.white))P.moves.splice(-((P.moves.length%2===Number(!P.white))?2:1));return reply()})
+bind('claim',()=>{P.claim=true;return show()})
+bind('save',async()=>{let [white,black]=names(),d=await api('save',{...P,white,black}),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d.pgn]));a.download='NOESIS.pgn';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)})
+bind('compare',async()=>{let d=await api('compare',{moves:moves()});$('choices').innerHTML='<table><tr><th>Model</th><th>1.</th><th>2.</th><th>3.</th></tr>'+Object.entries(d).map(([k,v])=>'<tr><td>'+[k,...v].join('</td><td>')+'</td></tr>').join('')+'</table>'})
+task(async()=>{cfg=await api('start');for(let m of cfg.models)$('profile').add(new Option(m,m))
+ for(let i=1;i<=cfg.games;i++)$('game').add(new Option('Maç '+i))
+ $('mode').options[1].disabled=!cfg.sf;$('mode').selectedIndex=Number(cfg.sf)
+ $('help').textContent=!cfg.models.length?'Model bulunamadı. models/v6/stride_1 klasörünü kontrol et.':cfg.sf?'Hibrit modda mat kontrolü ve tekrar durumunda Stockfish desteği var.':'Stockfish bulunamadı. Saf model kullanılabilir.'
+ $('info').textContent=cfg.models.length+' model · '+cfg.games+' maç · Yerel oturum';await fresh()})
+</script></html>
