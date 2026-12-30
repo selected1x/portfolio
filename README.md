@@ -6,10 +6,10 @@ Python, SQL and applied research in sport and the humanities. [Project notes in 
 
 | Project | What to inspect | Reproducibility |
 | --- | --- | --- |
-| [Match form](match-form-sql/) | Why five-game and ten-game averages overlap | Python standard library, 4 tests |
-| [MatchLab](matchlab/) | Import checks, data quality and sports dashboards | 15 local tests. Historical datasets excluded |
-| [LiteratureLab](literaturelab/) | Review decisions, revision checks and Excel export | Local demo with two fictional records |
-| [NOESIS](noesis/) | Chess move features and player-level splits | Research code. Training data and engine required |
+| [Match form](https://github.com/selected1x/match-form-sql) | Why five-game and ten-game averages overlap | Python standard library, 4 tests |
+| [MatchLab](https://github.com/selected1x/matchlab) | Import checks, data quality and sports dashboards | 15 local tests. Historical datasets excluded |
+| [LiteratureLab](https://github.com/selected1x/literaturelab) | Review decisions, revision checks and Excel export | Local demo with two fictional records |
+| [NOESIS](https://github.com/selected1x/noesis-chess) | Chess move features and player-level splits | Research code. Training data and engine required |
 
 Start with the small example from the repository root:
 
